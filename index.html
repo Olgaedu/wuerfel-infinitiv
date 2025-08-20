@@ -1,0 +1,215 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Infinitiv‑Würfel – Anfänge A2 (3D interaktiv, bunt)</title>
+  <style>
+    :root { --cube-size: 260px; --anim-ms: 1200; }
+    * { box-sizing: border-box; }
+    html, body { height: 100%; }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif;
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 50% 20%, #fdfbfb, #ebedee);
+      user-select: none;
+    }
+    .app { display: grid; gap: 1rem; justify-items: center; }
+
+    .scene {
+      width: var(--cube-size);
+      height: var(--cube-size);
+      perspective: 1200px;
+      position: relative;
+      cursor: grab;
+      touch-action: none;
+    }
+    .scene:active { cursor: grabbing; }
+    .scene::after {
+      content: "";
+      position: absolute; inset: auto 10% -18% 10%; height: 24%;
+      filter: blur(14px);
+      background: radial-gradient(60% 100% at 50% 0%, rgba(0,0,0,.22), rgba(0,0,0,0));
+      pointer-events: none;
+      transform: translateY(-10%);
+    }
+
+    .cube {
+      width: 100%; height: 100%; position: relative;
+      transform-style: preserve-3d;
+      transition: transform var(--anim-ms) cubic-bezier(.2,.8,.2,1);
+    }
+
+    .face {
+      position: absolute; width: 100%; height: 100%;
+      border-radius: 18px; color: #fff;
+      display: flex; align-items: center; justify-content: center;
+      text-align: center; padding: 22px;
+      box-shadow: inset 0 0 0 2px rgba(255,255,255,.3),
+                  0 8px 24px rgba(0,0,0,.2);
+    }
+    .face p { font-size: 1.3rem; line-height: 1.25; font-weight: 700; margin: 0; }
+
+    /* Unterschiedliche bunte Farben für jede Seite */
+    .face--front  { background: linear-gradient(135deg, #ff9a9e, #fad0c4); transform: translateZ(calc(var(--cube-size)/2)); }
+    .face--back   { background: linear-gradient(135deg, #a18cd1, #fbc2eb); transform: rotateY(180deg) translateZ(calc(var(--cube-size)/2)); }
+    .face--right  { background: linear-gradient(135deg, #84fab0, #8fd3f4); transform: rotateY(90deg) translateZ(calc(var(--cube-size)/2)); }
+    .face--left   { background: linear-gradient(135deg, #fddb92, #d1fdff); transform: rotateY(-90deg) translateZ(calc(var(--cube-size)/2)); color: #222; }
+    .face--top    { background: linear-gradient(135deg, #ffecd2, #fcb69f); transform: rotateX(90deg) translateZ(calc(var(--cube-size)/2)); color: #222; }
+    .face--bottom { background: linear-gradient(135deg, #cfd9df, #e2ebf0); transform: rotateX(-90deg) translateZ(calc(var(--cube-size)/2)); color: #222; }
+
+    .controls { display: flex; gap: .75rem; flex-wrap: wrap; align-items: center; justify-content: center; }
+    button {
+      font-size: 1rem; padding: .8rem 1.1rem; border-radius: 999px; border: none;
+      background: #111827; color: white; cursor: pointer;
+      box-shadow: 0 6px 20px rgba(17,24,39,.2);
+    }
+    button:active { transform: translateY(1px); }
+    .meta { font-size: .95rem; color: #374151; }
+    .klein { font-size: .85rem; opacity: .8; }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="scene" id="scene" aria-label="3D-Würfel zum Drehen und Würfeln">
+      <div class="cube" id="cube" aria-live="polite">
+        <div class="face face--front"><p id="front">—</p></div>
+        <div class="face face--back"><p id="back">—</p></div>
+        <div class="face face--right"><p id="right">—</p></div>
+        <div class="face face--left"><p id="left">—</p></div>
+        <div class="face face--top"><p id="top">—</p></div>
+        <div class="face face--bottom"><p id="bottom">—</p></div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <button id="rollBtn" aria-label="Würfeln (Leertaste oder Doppelklick)">🎲 Würfeln</button>
+      <button id="reshuffleBtn" aria-label="Neu mischen">🔁 Neu mischen</button>
+    </div>
+    <div class="meta">
+      <span id="counter">0 / 0</span> • <span class="klein">Tipp: Ziehen/Touch = drehen, Doppelklick = würfeln</span>
+    </div>
+  </div>
+
+  <script>
+  (() => {
+    const STARTERS = [
+      "Es ist wichtig, …","Es ist schwer, …","Es ist schön, …","Es ist gut, …","Es ist richtig, …","Es ist nützlich, …","Es ist notwendig, …","Es ist interessant, …","Es ist angenehm, …","Es ist leicht, …","Es ist lustig, …","Es ist gefährlich, …",
+      "Ich habe Zeit, …","Ich habe keine Zeit, …","Er hat Lust, …","Wir haben Angst, …","Sie hat Freude, …","Wir haben Hunger, …","Wir haben Durst, …","Wir haben die Möglichkeit, …","Es ist Pflicht, …","Es ist verboten, …"
+    ];
+
+    const ORIENTATIONS = [
+      {rx: 0, ry: 0, face: "front"},
+      {rx: 0, ry: 90, face: "right"},
+      {rx: 0, ry: 180, face: "back"},
+      {rx: 0, ry: 270, face: "left"},
+      {rx: -90, ry: 0, face: "top"},
+      {rx: 90, ry: 0, face: "bottom"}
+    ];
+
+    const faceEls = {
+      front: document.getElementById("front"),
+      back: document.getElementById("back"),
+      right: document.getElementById("right"),
+      left: document.getElementById("left"),
+      top: document.getElementById("top"),
+      bottom: document.getElementById("bottom")
+    };
+
+    const cube = document.getElementById("cube");
+    const scene = document.getElementById("scene");
+    const rollBtn = document.getElementById("rollBtn");
+    const reshuffleBtn = document.getElementById("reshuffleBtn");
+    const counterEl = document.getElementById("counter");
+
+    const animMs = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--anim-ms')) || 1200;
+
+    let pool = [];
+    let used = new Set();
+    let lastSelectedIndex = 0;
+    let isRolling = false;
+
+    let angleX = 0, angleY = 0;
+    let dragging = false, lastX = 0, lastY = 0;
+    let velX = 0, velY = 0, rafId = null;
+
+    function applyTransform() {
+      cube.style.transform = `rotateX(${angleX}deg) rotateY(${angleY}deg)`;
+    }
+
+    function cancelInertia() { if (rafId) { cancelAnimationFrame(rafId); rafId = null; } }
+
+    function startInertia() {
+      cancelInertia();
+      const damping = 0.95;
+      function step() {
+        velX *= damping; velY *= damping;
+        angleX += velX; angleY += velY;
+        applyTransform();
+        if (Math.abs(velX) + Math.abs(velY) > 0.2) { rafId = requestAnimationFrame(step); } else { cancelInertia(); }
+      }
+      rafId = requestAnimationFrame(step);
+    }
+
+    scene.addEventListener('pointerdown', (e) => {
+      dragging = true; lastX = e.clientX; lastY = e.clientY; velX = velY = 0; cancelInertia();
+      scene.setPointerCapture(e.pointerId);
+    });
+    scene.addEventListener('pointermove', (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - lastX; const dy = e.clientY - lastY;
+      angleY += dx * 0.5; angleX -= dy * 0.5;
+      velY = dx * 0.5; velX = -dy * 0.5;
+      applyTransform();
+      lastX = e.clientX; lastY = e.clientY;
+    });
+    scene.addEventListener('pointerup', () => { if (!dragging) return; dragging = false; startInertia(); });
+
+    function shuffle(array) { for (let i=array.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[array[i],array[j]]=[array[j],array[i]];} return array; }
+
+    function refillPool() {
+      pool = shuffle(STARTERS.slice()); used.clear(); updateCounter();
+      const initial = shuffle(STARTERS.slice());
+      Object.keys(faceEls).forEach((name,i)=>faceEls[name].textContent=initial[i%initial.length]);
+    }
+
+    function nextStarter() { if (pool.length===0) refillPool(); const s=pool.pop(); used.add(s); updateCounter(); return s; }
+
+    function updateCounter() { counterEl.textContent = `${used.size} / ${STARTERS.length}`; }
+
+    function chooseFaceIndex() {
+      let idx; do{ idx=Math.floor(Math.random()*ORIENTATIONS.length);} while(idx===lastSelectedIndex&&ORIENTATIONS.length>1);
+      lastSelectedIndex=idx; return idx;
+    }
+
+    function setFaceText(faceName,text) { faceEls[faceName].textContent=text; }
+
+    function roll() {
+      if (isRolling) return; isRolling=true; cancelInertia();
+      const idx=chooseFaceIndex(); const nextOri=ORIENTATIONS[idx];
+      const starter=nextStarter(); setFaceText(nextOri.face,starter);
+      const others=Object.keys(faceEls).filter(k=>k!==nextOri.face);
+      shuffle(others).forEach(name=>{faceEls[name].textContent=STARTERS[Math.floor(Math.random()*STARTERS.length)];});
+      const spinsX=2+Math.floor(Math.random()*2); const spinsY=2+Math.floor(Math.random()*2);
+      const baseXTurns=Math.round(angleX/360); const baseYTurns=Math.round(angleY/360);
+      angleX=nextOri.rx+360*(baseXTurns+spinsX); angleY=nextOri.ry+360*(baseYTurns+spinsY);
+      cube.style.transition=`transform ${animMs}ms cubic-bezier(.2,.8,.2,1)`; applyTransform();
+      if(navigator.vibrate){try{navigator.vibrate(40);}catch{}}
+      setTimeout(()=>{cube.style.transition=''; isRolling=false;},animMs);
+    }
+
+    function init() { refillPool(); angleX=0; angleY=0; applyTransform(); }
+
+    rollBtn.addEventListener("click", roll);
+    reshuffleBtn.addEventListener("click", ()=>{refillPool();});
+    window.addEventListener("keydown", (e)=>{if(e.code==="Space"){e.preventDefault();roll();}});
+    scene.addEventListener('dblclick', roll);
+
+    init();
+  })();
+  </script>
+</body>
+</html>
